@@ -88,6 +88,25 @@
   .composer textarea { flex: 1; resize: none; border: 1.5px solid #DDD6EE; border-radius: 14px; padding: 11px 14px; max-height: 140px; line-height: 1.35; font-size: 16px; }
   .composer textarea:focus { outline: none; border-color: var(--violet); }
 
+  .avatar.photo { background-size: cover; background-position: center; color: transparent; }
+  .avatar-btn { background: none; border: 0; padding: 0; cursor: pointer; border-radius: 50%; }
+  .tool { flex: none; width: 44px; height: 44px; border-radius: 12px; border: 0; background: #F2EFF7; font-size: 20px; cursor: pointer; display: grid; place-items: center; }
+  .tool:hover { background: #E7E0F6; }
+  .composer-wrap { position: relative; }
+  .upload-note { padding: 6px 16px; font-size: 13px; color: var(--muted); background: #fff; }
+  .emoji-panel { position: absolute; left: 12px; bottom: calc(100% + 6px); width: min(360px, calc(100vw - 24px)); background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(42,27,77,.18); z-index: 5; }
+  .emoji-tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); }
+  .emoji-tab { flex: 1; background: none; border: 0; font-size: 20px; padding: 6px 0; border-radius: 8px; cursor: pointer; }
+  .emoji-tab.active { background: #EDE8FA; }
+  .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 8px; height: 220px; overflow-y: auto; align-content: start; }
+  .emoji-btn { background: none; border: 0; font-size: 24px; padding: 4px 0; border-radius: 8px; cursor: pointer; line-height: 1.2; }
+  .emoji-btn:hover { background: #F2EFF7; }
+  .pic { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; cursor: zoom-in; margin-bottom: 4px; }
+  .filecard { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; padding: 6px 0; }
+  .filecard .ico { font-size: 26px; }
+  .filecard .fname { font-weight: 700; overflow-wrap: anywhere; text-decoration: underline; }
+  .filecard .fsize { font-size: 12px; opacity: .7; }
+
   @media (max-width: 720px) {
     .app { grid-template-columns: 1fr; }
     .chat { display: none; }
@@ -125,8 +144,10 @@
 <div id="app" class="app" hidden>
   <aside class="side">
     <div class="me">
-      <div id="meAvatar"></div>
+      <button id="meAvatar" class="avatar-btn" type="button" title="Сменить фото" aria-label="Сменить фото"></button>
       <div id="meName" class="me-name"></div>
+      <button id="removePhoto" class="link" type="button" hidden>Убрать фото</button>
+      <input id="avatarFile" type="file" accept="image/*" hidden>
       <button id="logout" class="link" type="button">Выйти</button>
     </div>
     <div id="list" class="list"></div>
@@ -143,10 +164,20 @@
       </div>
     </header>
     <div id="messages" class="messages"></div>
-    <form id="composer" class="composer">
-      <textarea id="input" rows="1" placeholder="Напишите сообщение"></textarea>
-      <button class="btn" type="submit">Отправить</button>
-    </form>
+    <div class="composer-wrap">
+      <div id="uploadNote" class="upload-note" hidden></div>
+      <div id="emojiPanel" class="emoji-panel" hidden>
+        <div id="emojiTabs" class="emoji-tabs"></div>
+        <div id="emojiGrid" class="emoji-grid"></div>
+      </div>
+      <form id="composer" class="composer">
+        <button id="emojiBtn" class="tool" type="button" aria-label="Эмодзи">😊</button>
+        <button id="attachBtn" class="tool" type="button" aria-label="Прикрепить файл">📎</button>
+        <input id="fileInput" type="file" hidden>
+        <textarea id="input" rows="1" placeholder="Напишите сообщение"></textarea>
+        <button class="btn" type="submit">Отправить</button>
+      </form>
+    </div>
   </main>
 </div>
 
@@ -193,6 +224,11 @@
     } else {
       el.textContent = name[0].toUpperCase();
       el.style.background = colorOf(name);
+      const photo = users[name] && users[name].avatar;
+      if (photo) {
+        el.classList.add("photo");
+        el.style.backgroundImage = "url(" + photo + ")";
+      }
     }
     if (isOnline) {
       const dot = document.createElement("span");
@@ -207,6 +243,15 @@
     const hm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
     if (d.toDateString() === new Date().toDateString()) return hm;
     return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }) + " " + hm;
+  }
+
+  const IMG_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+  const isImage = (f) => IMG_TYPES.includes(f.mime);
+  let nearBottomNow = true;
+  function fmtSize(n) {
+    if (n < 1024) return n + " Б";
+    if (n < 1024 * 1024) return Math.round(n / 1024) + " КБ";
+    return (n / 1024 / 1024).toFixed(1) + " МБ";
   }
 
   function lastMessageOf(k) {
@@ -236,7 +281,8 @@
     const last = lastMessageOf(k);
     if (last) {
       const prefix = last.from === me ? "Вы: " : c === null ? last.from + ": " : "";
-      prev.textContent = prefix + last.text;
+      const what = last.text || (last.file ? (isImage(last.file) ? "🖼 Фото" : "📎 " + last.file.name) : "");
+      prev.textContent = prefix + what;
     } else {
       prev.textContent = c === null ? "Сообщения для всех" : "Нет сообщений";
     }
@@ -293,13 +339,39 @@
       who.style.color = colorOf(m.from);
       el.append(who);
     }
-    const txt = document.createElement("span");
-    txt.className = "txt";
-    txt.textContent = m.text;
+    if (m.file) {
+      const url = "/file/" + m.file.id;
+      if (isImage(m.file)) {
+        const a = document.createElement("a");
+        a.href = url; a.target = "_blank"; a.rel = "noopener";
+        const img = document.createElement("img");
+        img.className = "pic"; img.src = url; img.alt = m.file.name; img.loading = "lazy";
+        img.addEventListener("load", () => { if (m.from === me || nearBottomNow) $("messages").scrollTop = $("messages").scrollHeight; });
+        a.append(img);
+        el.append(a);
+      } else {
+        const a = document.createElement("a");
+        a.className = "filecard"; a.href = url; a.target = "_blank"; a.rel = "noopener";
+        a.download = m.file.name;
+        const ico = document.createElement("span"); ico.className = "ico"; ico.textContent = "📎";
+        const info = document.createElement("span");
+        const fn = document.createElement("div"); fn.className = "fname"; fn.textContent = m.file.name;
+        const fs = document.createElement("div"); fs.className = "fsize"; fs.textContent = fmtSize(m.file.size);
+        info.append(fn, fs);
+        a.append(ico, info);
+        el.append(a);
+      }
+    }
+    if (m.text) {
+      const txt = document.createElement("span");
+      txt.className = "txt";
+      txt.textContent = m.text;
+      el.append(txt);
+    }
     const time = document.createElement("span");
     time.className = "time";
     time.textContent = fmtTime(m.time);
-    el.append(txt, time);
+    el.append(time);
     return el;
   }
 
@@ -324,6 +396,7 @@
     const empty = box.querySelector(".empty");
     if (empty) empty.remove();
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120 || m.from === me;
+    nearBottomNow = nearBottom;
     box.append(makeBubble(m));
     if (nearBottom) box.scrollTop = box.scrollHeight;
   }
@@ -333,7 +406,13 @@
     document.title = total ? "(" + total + ") " + BASE_TITLE : BASE_TITLE;
   }
 
+  function renderMe() {
+    $("meAvatar").replaceChildren(makeAvatar(me, false));
+    $("removePhoto").hidden = !(users[me] && users[me].avatar);
+  }
+
   function refreshAll() {
+    renderMe();
     renderHeader();
     renderMessages();
     renderList();
@@ -353,11 +432,10 @@
     me = res.name;
     localStorage.setItem(SESSION_KEY, JSON.stringify({ name: res.name, token: res.token }));
     $("meName").textContent = me;
-    $("meAvatar").replaceChildren(makeAvatar(me, false));
     showScreen("app");
     socket.emit("init", (data) => {
       users = {};
-      data.users.forEach((u) => { users[u.name] = { online: u.online }; });
+      data.users.forEach((u) => { users[u.name] = { online: u.online, avatar: u.avatar }; });
       messages = data.messages;
       if (current !== null && !users[current]) current = null;
       refreshAll();
@@ -416,9 +494,14 @@
   });
 
   socket.on("presence", ({ name, online }) => {
-    users[name] = { online };
+    users[name] = Object.assign(users[name] || {}, { online });
     renderList();
     renderHeader();
+  });
+
+  socket.on("avatar", ({ name, avatar }) => {
+    users[name] = Object.assign(users[name] || { online: false }, { avatar });
+    refreshAll();
   });
 
   socket.on("typing", ({ from, to }) => {
@@ -437,6 +520,7 @@
   function sendMessage() {
     const text = input.value.trim();
     if (!text) return;
+    closeEmoji();
     socket.emit("send", { to: current, text });
     input.value = "";
     input.style.height = "auto";
@@ -463,6 +547,152 @@
     e.preventDefault();
     sendMessage();
   });
+
+  // ---------- Эмодзи ----------
+  const EMOJI = {
+    "😀": "😀 😃 😄 😁 😆 😅 😂 🤣 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 😎 🤓 🥳 😏 😒 😞 😔 😟 🙁 😣 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 🤗 🤔 🤭 🤫 🙄 😬 😴 🤤 😷 🤒 🤕 🤢 🤮 🥴 😵 🤠 😈 👻 💀 🤖 💩",
+    "👍": "👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🖐 👋 🤚 👏 🙌 👐 🤝 🙏 💪 ✍️ 🤳 🦾 👀 👅 👄 🧠",
+    "❤️": "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💯 💢 💥 💫 💦 💨 🔥 ✨ ⭐ 🌟 🎉 🎊 🎁 🏆 🥇",
+    "🐶": "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🦆 🦅 🦉 🐺 🐴 🦄 🐝 🦋 🐢 🐍 🐙 🐬 🐳 🌸 🌹 🌻 🌲 🍀",
+    "🍕": "🍎 🍌 🍉 🍓 🍒 🍑 🥭 🍍 🥝 🍅 🥑 🍆 🥕 🌽 🥐 🍞 🧀 🍗 🍖 🌭 🍔 🍟 🍕 🌮 🍣 🍜 🍝 🍰 🎂 🍩 🍪 🍫 🍿 ☕ 🍵 🥤 🍺 🍷 🥂",
+    "⚽": "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏓 🥊 🎮 🎲 🎯 🎵 🎶 🎤 🎧 🎸 📱 💻 📷 🎬 📚 ✏️ 💡 🔑 🚗 ✈️ 🚀 🏠 ⏰ 💰 📌 ✅ ❌ ❓ ❗ 💬"
+  };
+  const emojiTabs = Object.keys(EMOJI);
+  let emojiTab = 0;
+
+  function renderEmoji() {
+    $("emojiTabs").replaceChildren(...emojiTabs.map((t, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "emoji-tab" + (i === emojiTab ? " active" : "");
+      b.textContent = t;
+      b.onclick = () => { emojiTab = i; renderEmoji(); };
+      return b;
+    }));
+    $("emojiGrid").replaceChildren(...EMOJI[emojiTabs[emojiTab]].split(" ").map((e) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "emoji-btn";
+      b.textContent = e;
+      b.onclick = () => insertEmoji(e);
+      return b;
+    }));
+  }
+
+  function insertEmoji(e) {
+    const a = input.selectionStart ?? input.value.length;
+    const b = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0, a) + e + input.value.slice(b);
+    input.selectionStart = input.selectionEnd = a + e.length;
+    if (!isMobile()) input.focus();
+  }
+
+  function closeEmoji() { $("emojiPanel").hidden = true; }
+
+  $("emojiBtn").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const panel = $("emojiPanel");
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) renderEmoji();
+  });
+  document.addEventListener("click", (ev) => {
+    if (!$("emojiPanel").contains(ev.target)) closeEmoji();
+  });
+
+  // ---------- Картинки и файлы ----------
+  function note(text) {
+    $("uploadNote").textContent = text || "";
+    $("uploadNote").hidden = !text;
+  }
+
+  // Уменьшаем картинку до нужного размера и сжимаем в JPEG
+  function shrinkImage(file, maxSide, quality, square) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        let sx = 0, sy = 0, sw = img.width, sh = img.height;
+        if (square) {
+          const s = Math.min(sw, sh);
+          sx = (sw - s) / 2; sy = (sh - s) / 2; sw = sh = s;
+        }
+        const k = Math.min(1, maxSide / Math.max(sw, sh));
+        const c = document.createElement("canvas");
+        c.width = Math.round(sw * k);
+        c.height = Math.round(sh * k);
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        c.toBlob((b) => (b ? resolve(b) : reject(new Error("blob"))), "image/jpeg", quality);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("img")); };
+      img.src = url;
+    });
+  }
+
+  async function uploadAndSend(file) {
+    const s = loadSession();
+    if (!s || !file) return;
+    try {
+      note("Подготавливаю…");
+      let blob = file;
+      let name = file.name || "file";
+      if (file.type.startsWith("image/") && file.type !== "image/gif") {
+        blob = await shrinkImage(file, 1600, 0.85, false);
+        name = name.replace(/\.[^.]+$/, "") + ".jpg";
+      }
+      if (blob.size > 5 * 1024 * 1024) { note("Файл больше 5 МБ, он не отправится."); setTimeout(note, 4000); return; }
+      note("Отправляю " + name + "…");
+      const res = await fetch("/upload", {
+        method: "POST",
+        headers: { "x-name": encodeURIComponent(s.name), "x-token": s.token, "x-filename": encodeURIComponent(name), "content-type": blob.type || "application/octet-stream" },
+        body: blob,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data.ok) { note(data.error || "Не удалось отправить файл"); setTimeout(note, 4000); return; }
+      socket.emit("send", { to: current, text: input.value.trim(), file: { id: data.id } });
+      input.value = "";
+      input.style.height = "auto";
+      closeEmoji();
+      note("");
+    } catch (e) {
+      note("Не удалось отправить файл"); setTimeout(note, 4000);
+    }
+  }
+
+  $("attachBtn").addEventListener("click", () => $("fileInput").click());
+  $("fileInput").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    uploadAndSend(f);
+  });
+  input.addEventListener("paste", (e) => {
+    const item = [...(e.clipboardData ? e.clipboardData.items : [])].find((i) => i.kind === "file");
+    if (item) { e.preventDefault(); uploadAndSend(item.getAsFile()); }
+  });
+
+  // ---------- Моя аватарка ----------
+  $("meAvatar").addEventListener("click", () => $("avatarFile").click());
+  $("avatarFile").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const blob = await shrinkImage(f, 192, 0.8, true);
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+      socket.emit("setAvatar", dataUrl, (res) => { if (!res.ok) alert(res.error); });
+    } catch (err) {
+      alert("Не получилось прочитать картинку, выберите другую");
+    }
+  });
+  $("removePhoto").addEventListener("click", () => socket.emit("setAvatar", null, () => {}));
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));

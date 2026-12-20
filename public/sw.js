@@ -1,4 +1,4 @@
-const CACHE = "messenger-shell-v1";
+const CACHE = "messenger-shell-v2";
 const SHELL = ["/", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest", "/socket.io/socket.io.js"];
 
 self.addEventListener("install", (e) => {
@@ -19,7 +19,8 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   const isSocketData = url.pathname.startsWith("/socket.io/") && url.pathname !== "/socket.io/socket.io.js";
-  if (e.request.method !== "GET" || url.origin !== location.origin || isSocketData) return;
+  const isFile = url.pathname.startsWith("/file/") || url.pathname === "/upload";
+  if (e.request.method !== "GET" || url.origin !== location.origin || isSocketData || isFile) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {
